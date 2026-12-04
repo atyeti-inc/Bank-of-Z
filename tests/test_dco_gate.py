@@ -126,6 +126,58 @@ class TestDcoGate(unittest.TestCase):
         finally:
             td.cleanup()
 
+    def test_gate_dco_auto_detection_config_file(self):
+        """Presence of .github/dco.yml config file triggers enforcement under auto mode."""
+        td, repo = self._init_repo()
+        try:
+            dco_config_dir = repo / ".github"
+            dco_config_dir.mkdir(parents=True, exist_ok=True)
+            (dco_config_dir / "dco.yml").write_text("require: true\n")
+            test_file = repo / "sample.txt"
+            test_file.write_text("content\n")
+            subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "feat: unsigned commit"], cwd=repo, check=True, capture_output=True)
+
+            env = {**os.environ, "INPUTS_DCO": "auto"}
+            res_fail = subprocess.run([sys.executable, str(GATE_DCO_SCRIPT)], cwd=repo, env=env, capture_output=True, text=True)
+            self.assertEqual(res_fail.returncode, 1)
+            self.assertIn("Developer Certificate of Origin (DCO) validation failed", res_fail.stderr)
+
+            # Amending commit with valid -s sign-off passes under auto mode
+            subprocess.run(["git", "commit", "--amend", "-s", "-C", "HEAD"], cwd=repo, check=True, capture_output=True)
+            res_pass = subprocess.run([sys.executable, str(GATE_DCO_SCRIPT)], cwd=repo, env=env, capture_output=True, text=True)
+            self.assertEqual(res_pass.returncode, 0)
+            payload = json.loads(res_pass.stdout)
+            self.assertTrue(payload.get("dco_enforced"))
+            self.assertTrue(payload.get("dco_compliant"))
+        finally:
+            td.cleanup()
+
+    def test_gate_dco_auto_detection_contributing_doc(self):
+        """Presence of CONTRIBUTING.md with DCO policy triggers enforcement under auto mode."""
+        td, repo = self._init_repo()
+        try:
+            (repo / "CONTRIBUTING.md").write_text("All contributions must adhere to the Developer Certificate of Origin (DCO).\n")
+            test_file = repo / "sample.txt"
+            test_file.write_text("content\n")
+            subprocess.run(["git", "add", "."], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "feat: unsigned commit"], cwd=repo, check=True, capture_output=True)
+
+            env = {**os.environ, "INPUTS_DCO": "auto"}
+            res_fail = subprocess.run([sys.executable, str(GATE_DCO_SCRIPT)], cwd=repo, env=env, capture_output=True, text=True)
+            self.assertEqual(res_fail.returncode, 1)
+            self.assertIn("Developer Certificate of Origin (DCO) validation failed", res_fail.stderr)
+
+            # Amending commit with valid -s sign-off passes under auto mode
+            subprocess.run(["git", "commit", "--amend", "-s", "-C", "HEAD"], cwd=repo, check=True, capture_output=True)
+            res_pass = subprocess.run([sys.executable, str(GATE_DCO_SCRIPT)], cwd=repo, env=env, capture_output=True, text=True)
+            self.assertEqual(res_pass.returncode, 0)
+            payload = json.loads(res_pass.stdout)
+            self.assertTrue(payload.get("dco_enforced"))
+            self.assertTrue(payload.get("dco_compliant"))
+        finally:
+            td.cleanup()
+
     def test_gate_dco_zero_commits_ahead(self):
         """When HEAD matches merge-base, exits 0 with verified_commits: 0."""
         td, repo = self._init_repo()
