@@ -110,7 +110,7 @@ def main() -> int:
     current_branch = current_branch_res.stdout.strip() if current_branch_res.returncode == 0 else ""
 
     merge_base = find_merge_base(current_branch, upstream_base, staging_branch, base_branch)
-    log_args = ["git", "log", "--format=%H%x1f%an%x1f%ae%x1f%cn%x1f%ce%x1f%B%x1e"]
+    log_args = ["git", "log", "--no-merges", "--format=%H%x1f%an%x1f%ae%x1f%cn%x1f%ce%x1f%B%x1e"]
 
     current_head_res = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True)
     current_head = current_head_res.stdout.strip() if current_head_res.returncode == 0 else ""
@@ -130,8 +130,13 @@ def main() -> int:
             return 0
         log_args.append(f"{merge_base}..HEAD")
     else:
-        # Fallback to inspecting all commits reachable from HEAD
-        log_args.append("HEAD")
+        # Avoid walking unbounded history when merge base cannot be resolved
+        res_om = subprocess.run(["git", "rev-parse", "--verify", "origin/main"], capture_output=True, text=True)
+        if res_om.returncode == 0:
+            log_args.append("origin/main..HEAD")
+        else:
+            # Fallback to inspecting only the single tip commit (HEAD)
+            log_args.extend(["-1", "HEAD"])
 
     res = subprocess.run(log_args, capture_output=True, text=True)
     if res.returncode != 0:

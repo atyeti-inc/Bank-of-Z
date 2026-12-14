@@ -200,6 +200,42 @@ class TestDcoGate(unittest.TestCase):
         finally:
             td.cleanup()
 
+    def test_gate_dco_ignores_merge_commits(self):
+        """Merge commits without DCO trailers do not cause validation failure."""
+        td, repo = self._init_repo()
+        try:
+            # 1. Initial signed commit on main
+            (repo / "base.txt").write_text("base\n")
+            subprocess.run(["git", "add", "base.txt"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-s", "-m", "feat: base commit"], cwd=repo, check=True, capture_output=True)
+
+            # 2. Branch feature and make a signed commit
+            subprocess.run(["git", "checkout", "-b", "feature"], cwd=repo, check=True, capture_output=True)
+            (repo / "feature.txt").write_text("feature\n")
+            subprocess.run(["git", "add", "feature.txt"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-s", "-m", "feat: feature work"], cwd=repo, check=True, capture_output=True)
+
+            # 3. Main makes a signed commit
+            subprocess.run(["git", "checkout", "main"], cwd=repo, check=True, capture_output=True)
+            (repo / "main_update.txt").write_text("main update\n")
+            subprocess.run(["git", "add", "main_update.txt"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-s", "-m", "chore: main update"], cwd=repo, check=True, capture_output=True)
+
+            # 4. Merge main into feature (default merge commit, no -s trailer)
+            subprocess.run(["git", "checkout", "feature"], cwd=repo, check=True, capture_output=True)
+            subprocess.run(["git", "merge", "main", "--no-edit"], cwd=repo, check=True, capture_output=True)
+
+            env = {**os.environ, "INPUTS_DCO": "true", "INPUTS_BASE_BRANCH": "main"}
+            res = subprocess.run([sys.executable, str(GATE_DCO_SCRIPT)], cwd=repo, env=env, capture_output=True, text=True)
+
+            self.assertEqual(res.returncode, 0, f"Expected 0 with merge commit ignored, got {res.returncode}. Stderr: {res.stderr}")
+            payload = json.loads(res.stdout)
+            self.assertTrue(payload.get("dco_enforced"))
+            self.assertTrue(payload.get("dco_compliant"))
+            self.assertEqual(payload.get("verified_commits"), 1)
+        finally:
+            td.cleanup()
+
     def test_install_dco_hooks_installs_executable(self):
         """Running install-dco-hooks.sh creates executable prepare-commit-msg."""
         td, repo = self._init_repo()
